@@ -99,6 +99,7 @@ import {
   type Glossary,
 } from "./glossary.js";
 import { chooseFiles, trackedFiles } from "./reports.js";
+import { Library, type FromPanel } from "./library.js";
 
 const FEED_KEY = "miyagi.feed.v1";
 const TOPIC_KEY = "miyagi.topic.v1";
@@ -192,6 +193,7 @@ interface SavedFeed {
 
 type Inbound =
   | { type: "ready" }
+  | ({ type: "books" } & FromPanel)
   | { type: "openFile"; key: string }
   | { type: "openAt"; root: string; file: string; line: number | null }
   | { type: "explain"; key: string }
@@ -351,6 +353,8 @@ export class MiyagiPanel implements vscode.WebviewViewProvider, vscode.Disposabl
   private turnsProposed = 0;
   private lastDepth: engine.Level = "Junior";
   readonly coach: Coach;
+  /** The shelf, the reader and the catalogue. */
+  readonly library: Library;
 
   private readonly highlight = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
@@ -376,6 +380,14 @@ export class MiyagiPanel implements vscode.WebviewViewProvider, vscode.Disposabl
     void loadGlossary().then((g) => {
       this.glossary = g;
       void this.pushState();
+    });
+    this.library = new Library({
+      context: deps.context,
+      ask: (slot, build, use) => this.ask(slot, build, use),
+      problem: (slot) => this.errors[slot],
+      aiReady: async () => Boolean((await this.resolveAi()).provider),
+      depth: async () => (await engine.status()).depth,
+      push: () => void this.pushState(),
     });
     this.coach = new Coach({
       context: deps.context,
@@ -547,6 +559,8 @@ export class MiyagiPanel implements vscode.WebviewViewProvider, vscode.Disposabl
       tailored: this.tailoredView(),
       hooks: this.hooksView(),
       tailorMode: setting<string>("ai.tailorCards", "onOpen"),
+      quoteEvery: setting<string>("coach.quoteEvery", "hour"),
+      books: this.library.view(),
       extras: this.extras,
       lessonExtras: this.lessonExtras,
       busy: Object.fromEntries([...this.busy].map(([slot, b]) => [slot, b.by])),
@@ -1878,7 +1892,7 @@ export class MiyagiPanel implements vscode.WebviewViewProvider, vscode.Disposabl
     return this.lessons.map((l) => ({ source: l.source, concepts: l.cards.map((c) => c.conceptId) }));
   }
 
-  showTab(tab: "now" | "review" | "dojo" | "grow"): void {
+  showTab(tab: "now" | "review" | "dojo" | "grow" | "books"): void {
     this.post({ type: "tab", tab });
   }
 
@@ -1895,6 +1909,8 @@ export class MiyagiPanel implements vscode.WebviewViewProvider, vscode.Disposabl
             general: GENERAL_FACTS.map((f) => f.text),
           });
           return void (await this.pushState());
+        case "books":
+          return void (await this.library.fromPanel(message));
         case "openFile":
           return void (await this.openFile(message.key));
         case "openAt":
@@ -2158,6 +2174,7 @@ export class MiyagiPanel implements vscode.WebviewViewProvider, vscode.Disposabl
   dispose(): void {
     for (const b of this.busy.values()) b.abort.abort();
     this.highlight.dispose();
+    this.library.dispose();
     this.tab?.dispose();
   }
 }

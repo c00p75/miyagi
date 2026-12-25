@@ -46,6 +46,7 @@ The research behind these choices: Dunlosky et al. (2013) on which study techniq
 - **Write my own question** on any card.
 - **What the assistant said**: Claude Code's own words from when it wrote a file.
 - **Your week**, **wrap up this session**, and a line on how many of your assistant's files you actually opened.
+- **Books.** A shelf in its own tab, with how far you are in each book and the days you read this week. Browse free books for programmers and founders by category, or add a PDF from your computer or a link. A book is downloaded only when you add it. Every book, and every PDF you add, opens in an editor tab that keeps your place: open-licence books section by section, the rest as the PDF their author or publisher gives away. Guess before each section, then say its point back in your own words; save any passage for Review.
 
 **With your own AI** (see the next section for who pays)
 
@@ -142,6 +143,7 @@ It runs on Node.js if you have it and on the editor's own runtime if you do not 
 ## What it reads and writes
 
 - Reads: `git diff`, untracked files, and the file a card points at.
+- Books you add are downloaded from the book's own repository (or the PDF link you gave) into the editor's storage folder for this extension, and deleted when you remove the book. A PDF from your computer is copied there and never sent anywhere.
 - Writes: `~/.miyagi/` (your progress, shared with the [Miyagi MCP server](https://www.npmjs.com/package/miyagi-mcp) if you use it). If you turn on capture, one hook entry in `~/.claude/settings.json` or `~/.cursor/hooks.json`, merged with what is there. Never your workspace, unless you choose capture for "this project only".
 - Sends: nothing, except the lines included in a request you made to the AI provider you chose. Secrets in those lines are redacted first, and a line that holds a credential is withheld entirely.
 - No telemetry. The cost meter and the weekly report are computed and kept on your machine.

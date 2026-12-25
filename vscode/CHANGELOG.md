@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.10.2
+
+### Changed
+
+- **Every book in the catalogue is free, complete and read inside Miyagi.** 84 books: 37 shown section by section, and 47 as a PDF from the author's, publisher's or university's own site, downloaded when you add the book. Books that could only be read on their website, or whose download needs a purchase or a sign-up, are gone. New books include Pattern Recognition and Machine Learning, Information Theory, Inference, and Learning Algorithms, Linear Algebra Done Right, Shape Up, Getting Real and Security Engineering.
+- A catalogue PDF shows its download in megabytes on the shelf, and opens once it has arrived.
+- The book you are reading is shown once, on its own card, with Remove there. The shelf lists your other books.
+- "Added … to your shelf" goes away when you open a book.
+- In a narrow panel, the line about this week's reading sits under the days instead of being squeezed beside them.
+
+### Fixed
+
+- Miyagi reads only the new lines of its activity log. It used to read the whole log each time a line was added, which could hold up other extensions once the log was large.
+
+## 0.10.1
+
+### Fixed
+
+- PDFs open. The editor was refusing to hand the stored file to the reader, and the message wrongly blamed the PDF.
+- A PDF is listed under "Reading now" only once it has opened. One that fails says why on the shelf, with "Try again".
+- A PDF's title leaves out underscores, ".pdf" and the name of the site it was downloaded from.
+
+## 0.10.0
+
+### Added
+
+- **Books.** A new Books tab keeps a shelf of books and how far you are in each. Browse free books for programmers and founders by category, or add a PDF from your computer or from a link. Nothing is downloaded until you add a book, and removing it deletes the download.
+- Books with an open licence open in an editor tab: contents, text size, time left, and your place kept between sessions. Before a section, guess at a question it answers; at the end, get the point in one line and say it back in your own words (with an AI connected, Miyagi says what your answer got right and what it missed).
+- Select a passage to save it for Review (with an AI connected it becomes a question), or to have it explained.
+- PDFs open in the same tab, page by page, and remember the page you reached. Words in a PDF can be selected and saved like a book's.
+- The greeting offers to continue the book you are reading, and a quote from a book in the list links to it.
+- Commands: Miyagi: Open Your Books, Browse Free Books, Add a PDF Book.
+
+## 0.9.6
+
+- The greeting's quote now changes every hour by default instead of once a day. Set how often with `miyagi.coach.quoteEvery`: each time the panel opens, every 15 minutes, every hour, every 4 hours, or once a day.
+- "Another" under the quote shows a new one at any time.
+
 ## 0.9.5
 
 ### Changed

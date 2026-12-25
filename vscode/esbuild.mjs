@@ -33,6 +33,18 @@ const targets = [
   { ...shared, entryPoints: ["../src/observe-cli.ts"], outfile: "dist/observe-hook.cjs", sourcemap: false },
 ];
 
+/**
+ * The PDF library the reader loads when a PDF is opened. It is shipped as it
+ * comes (the "legacy" build runs on the older browsers inside editor forks),
+ * copied beside the reader instead of bundled, so it costs nothing until used.
+ */
+function copyPdfLibrary() {
+  const from = "node_modules/pdfjs-dist/legacy/build";
+  fs.mkdirSync("media/pdf", { recursive: true });
+  for (const file of ["pdf.min.mjs", "pdf.worker.min.mjs"]) fs.copyFileSync(path.join(from, file), path.join("media/pdf", file));
+  fs.copyFileSync("node_modules/pdfjs-dist/LICENSE", "media/pdf/LICENSE");
+}
+
 if (args.has("--tests")) {
   const tests = fs.readdirSync("test").filter((f) => f.endsWith(".test.ts"));
   await build({
@@ -45,7 +57,9 @@ if (args.has("--tests")) {
     external: ["vscode"],
   });
 } else if (args.has("--watch")) {
+  copyPdfLibrary();
   for (const t of targets) await (await context(t)).watch();
 } else {
   for (const t of targets) await build(t);
+  copyPdfLibrary();
 }

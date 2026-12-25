@@ -1,0 +1,126 @@
+<!doctype html>
+<!--
+  The Books editor tabs in a browser. Build with `npm run harness`, then open
+  http://localhost:8765/reader.html#<scene> where scene is one of:
+    browse      the catalogue
+    book        a section, with an AI connected (the opening question arrives after a moment)
+    booknoai    a section with no AI: the plain "in your own words" ending
+    bookdone    a section already finished, with feedback
+    bookerror   a section that could not be loaded
+    pdf         a PDF (the sample the harness writes)
+    pdfbad      a file that is not a PDF
+    pdfmissing  a stored PDF the tab cannot read
+  The stub below answers the reader's messages the way the extension host would.
+  Add ?light for a light theme.
+-->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style id="theme"></style>
+<link rel="stylesheet" href="reader.css"></head>
+<body data-pdf="./pdf/pdf.min.mjs" data-pdf-worker="./pdf/pdf.worker.min.mjs"><div id="app"></div>
+<script>
+window.addEventListener("error", (e) => { const d = document.createElement("pre"); d.id = "harness-error"; d.textContent = `${e.message}\n${e.filename}:${e.lineno}`; document.body.appendChild(d); });
+</script>
+<script src="reader-mock.js"></script>
+<script>
+const light = location.search.includes("light");
+document.getElementById("theme").textContent = light
+  ? `:root{--vscode-foreground:#3b3b3b;--vscode-descriptionForeground:#616161;--vscode-sideBar-background:#f8f8f8;--vscode-editor-background:#ffffff;--vscode-editorWidget-background:#f8f8f8;--vscode-widget-border:#e0e0e0;--vscode-button-background:#005fb8;--vscode-button-foreground:#fff;--vscode-button-hoverBackground:#0258a8;--vscode-button-secondaryBackground:#e5e5e5;--vscode-button-secondaryForeground:#3b3b3b;--vscode-button-secondaryHoverBackground:#d6d6d6;--vscode-textLink-foreground:#005fb8;--vscode-textCodeBlock-background:#eeeeee;--vscode-focusBorder:#005fb8;--vscode-font-family:-apple-system,BlinkMacSystemFont,sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Menlo,monospace;--vscode-progressBar-background:#005fb8;--vscode-charts-green:#2e7d32;--vscode-charts-red:#c72e0f;--vscode-charts-yellow:#8a6100;--vscode-input-background:#fff;--vscode-input-foreground:#3b3b3b;--vscode-input-border:#cecece}`
+  : `:root{--vscode-foreground:#cccccc;--vscode-descriptionForeground:#9d9d9d;--vscode-sideBar-background:#181818;--vscode-editor-background:#1f1f1f;--vscode-editorWidget-background:#202020;--vscode-widget-border:#313131;--vscode-button-background:#0078d4;--vscode-button-foreground:#fff;--vscode-button-hoverBackground:#026ec1;--vscode-button-secondaryBackground:#313131;--vscode-button-secondaryForeground:#ccc;--vscode-button-secondaryHoverBackground:#3c3c3c;--vscode-textLink-foreground:#4daafc;--vscode-textCodeBlock-background:#2b2b2b;--vscode-focusBorder:#0078d4;--vscode-font-family:-apple-system,BlinkMacSystemFont,sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:Menlo,monospace;--vscode-progressBar-background:#0078d4;--vscode-charts-green:#89d185;--vscode-charts-red:#f14c4c;--vscode-charts-yellow:#cca700;--vscode-input-background:#313131;--vscode-input-foreground:#ccc;--vscode-input-border:#3c3c3c}`;
+
+const scene = location.hash.slice(1) || "browse";
+const R = window.RMOCK;
+document.body.dataset.mode = scene === "browse" ? "browse" : "reader";
+/** Everything the reader sent, so a test can read it back. */
+window.__sent = [];
+const reply = (m, ms = 20) => setTimeout(() => window.postMessage(m, "*"), ms);
+
+// The stand-in host: a shelf, a place in the book, and what has been finished.
+const host = {
+  shelf: ["pro-git"], loading: [], problems: {},
+  at: scene === "bookdone" ? 1 : scene.startsWith("book") ? 1 : 0,
+  done: scene === "bookdone" ? [0, 1] : [0],
+  guess: null, notes: scene === "bookdone" ? { 1: { question: R.companion.sayBack, answer: "A branch is only a small file with a commit's ID in it, so it costs nothing to make.", feedback: { right: "A branch is one small file that names a commit.", missed: "You did not say what the teammate should do: branch freely, even for a one-line fix." } } } : {},
+  highlights: [], ai: scene !== "booknoai", size: 16,
+};
+const toc = () => R.sections.map((s, i) => ({ title: s.title, depth: s.depth, done: host.done.includes(i) }));
+function catalog(query = "") {
+  return { type: "catalog", categories: R.categories, books: R.catalog, shelf: host.shelf, loading: host.loading, problems: host.problems, query };
+}
+function section() {
+  const s = R.sections[host.at];
+  const head = { type: "section", book: { id: "sample", title: "A Sample Book", author: "Miyagi", url: "https://example.com/book", licence: "Sample text" }, toc: toc(), index: host.at, size: host.size, chapter: 1, chapters: 1 };
+  if (scene === "bookerror") return { ...head, html: "", error: "Miyagi could not reach the book. Check your internet connection and try again." };
+  const long = host.at === 1;
+  const ready = host.ai && long && (host.companionReady || host.done.includes(host.at));
+  return {
+    ...head, html: s.html, minutes: s.minutes, scroll: 0,
+    highlights: host.at === 1 ? ["When you commit, only the branch HEAD points at moves forward."].concat(host.highlights) : [],
+    companion: ready ? R.companion : null,
+    companionState: ready ? "ready" : !host.ai ? "off" : long ? "writing" : "none",
+    guess: host.guess, note: host.notes[host.at] || null, done: host.done.includes(host.at), ai: host.ai,
+  };
+}
+function sendSection() {
+  const m = section();
+  reply(m);
+  if (m.companionState === "writing") {
+    setTimeout(() => { host.companionReady = true; reply({ type: "companion", index: host.at, state: "ready", companion: R.companion }); }, 1200);
+  }
+}
+
+window.acquireVsCodeApi = () => ({
+  getState: () => null, setState: () => {},
+  postMessage: (m) => {
+    window.__sent.push(m);
+    switch (m.type) {
+      case "ready":
+      case "retry":
+        if (scene === "browse") return reply(catalog(new URLSearchParams(location.search).get("q") || ""));
+        if (scene === "pdf") return reply({ type: "pdf", book: { id: "pdf-1", title: "sample.pdf" }, src: "./sample.pdf", page: 1, size: 16 });
+        if (scene === "pdfbad") return reply({ type: "pdf", book: { id: "pdf-2", title: "not-a-pdf.pdf" }, src: "./reader.css", page: 1, size: 16 });
+        if (scene === "pdfmissing") return reply({ type: "pdf", book: { id: "pdf-3", title: "My book" }, src: m.type === "retry" ? "./sample.pdf" : "./missing.pdf", page: 1, size: 16 });
+        return sendSection();
+      case "add": {
+        host.shelf.push(m.id);
+        const here = R.catalog.find((b) => b.id === m.id).here;
+        if (here) host.loading.push(m.id);
+        reply(catalog());
+        if (here) setTimeout(() => { host.loading = host.loading.filter((id) => id !== m.id); reply(catalog()); }, 1200);
+        return;
+      }
+      case "remove":
+        host.shelf = host.shelf.filter((id) => id !== m.id);
+        return reply(catalog());
+      case "goto":
+        host.at = m.index; host.guess = null; host.companionReady = false;
+        return sendSection();
+      case "guess":
+        host.guess = m.pick; return;
+      case "size":
+        host.size = m.px; return;
+      case "finish": {
+        if (!host.done.includes(m.index)) host.done.push(m.index);
+        if (m.answer) host.notes[m.index] = { question: m.question, answer: m.answer };
+        reply({ type: "finished", index: m.index, note: host.notes[m.index] || null, toc: toc() });
+        if (m.answer && host.ai) {
+          reply({ type: "feedback", index: m.index, state: "writing" }, 40);
+          reply({ type: "feedback", index: m.index, state: "ready", feedback: { right: "A branch is one small file that names a commit.", missed: "You did not say what follows for the teammate: branching is free, so a one-line fix can have its own branch." } }, 1200);
+        }
+        return;
+      }
+      case "highlight":
+        if (m.text.length < 12) return reply({ type: "highlighted", text: m.text, state: "short" });
+        host.highlights.push(m.text);
+        if (!host.ai) return reply({ type: "highlighted", text: m.text, state: "kept-no-ai" });
+        reply({ type: "highlighted", text: m.text, state: "writing" });
+        return reply({ type: "highlighted", text: m.text, state: "review" }, 1200);
+      case "explain":
+        if (!host.ai) return reply({ type: "explained", text: m.text, state: "off" });
+        reply({ type: "explained", text: m.text, state: "writing" });
+        return reply({ type: "explained", text: m.text, state: "ready", by: "Claude Code (haiku)", answer: "Think of a sticky note on one page of a notebook. The note is the branch; the page is the commit. Moving the note takes no effort, and the pages do not change.\n\nThe point: a branch is a label, not a copy." }, 1200);
+    }
+  },
+});
+</script>
+<script src="reader.js"></script>
+</body></html>

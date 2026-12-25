@@ -265,7 +265,11 @@ export async function readObservations(options: { since?: string | null } = {}):
   } catch {
     return [];
   }
-  const sinceMs = options.since ? Date.parse(options.since) : NaN;
+  return parseObservations(raw, options.since);
+}
+
+function parseObservations(raw: string, since?: string | null): Observation[] {
+  const sinceMs = since ? Date.parse(since) : NaN;
   const out: Observation[] = [];
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
@@ -279,6 +283,57 @@ export async function readObservations(options: { since?: string | null } = {}):
     }
   }
   return out;
+}
+
+/** The most read in one go. Far more than arrives between two polls, and small enough never to be felt. */
+const TAIL_BYTES = 512 * 1024;
+
+/**
+ * Follows the log as it grows, reading only what was added since the last call.
+ *
+ * The editor polls this in every window, and the log can reach tens of
+ * megabytes, so reading it whole for each new line froze the extension host.
+ * When the file is replaced (trimmed by the server) the end of the new one is
+ * read, and lines already handed out are left out by their time.
+ */
+export class ObservationTail {
+  private offset = -1;
+  private ino = 0;
+  private busy = false;
+
+  /** `since`: nothing at or before this moment is returned. */
+  constructor(private since: string) {}
+
+  async next(): Promise<Observation[]> {
+    // A slow disk can make one read outlast the poll. Two at once would hand out the same lines twice.
+    if (this.busy) return [];
+    this.busy = true;
+    let handle: fs.FileHandle | undefined;
+    try {
+      handle = await fs.open(observationsPath(), "r");
+      const { size, ino } = await handle.stat();
+      const restart = this.offset < 0 || ino !== this.ino || size < this.offset;
+      if (!restart && size === this.offset) return [];
+      const from = Math.max(restart ? 0 : this.offset, size - TAIL_BYTES);
+      const buffer = Buffer.alloc(size - from);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
+      // A line still being written has no newline yet: it is left for the next call.
+      const end = buffer.subarray(0, bytesRead).lastIndexOf(10) + 1;
+      if (!end) return [];
+      // Started partway into the file: the first line is probably cut, so it is skipped.
+      const start = from > 0 && from !== this.offset ? buffer.indexOf(10) + 1 : 0;
+      this.offset = from + end;
+      this.ino = ino;
+      const found = parseObservations(buffer.toString("utf8", start, end), restart ? this.since : null);
+      for (const o of found) if (Date.parse(o.at) > Date.parse(this.since)) this.since = o.at;
+      return found;
+    } catch {
+      return [];
+    } finally {
+      this.busy = false;
+      await handle?.close().catch(() => {});
+    }
+  }
 }
 
 /**

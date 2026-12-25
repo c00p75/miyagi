@@ -17,6 +17,33 @@ import { skillMap } from "../../src/skills.js";
 import { checkGuardrails, planInterview } from "../../src/practice.js";
 import { builtInLesson, parseLesson, type Subject } from "../../src/lesson.js";
 import { FACTS, GENERAL_FACTS } from "../../src/facts.js";
+import { CATALOG, CATEGORIES } from "../../src/bookCatalog.js";
+import { dayKey, minutesFor, renderMarkdown, weekView } from "../../src/books.js";
+
+/** A small, valid PDF with one line of text per entry, for the PDF reader's harness scene. */
+function makePdf(pages: string[][]): Buffer {
+  const objects: string[] = [];
+  const kids = pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ");
+  objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+  objects[2] = `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`;
+  objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+  pages.forEach((lines, i) => {
+    const text = lines.map((l, n) => `BT /F1 ${n === 0 ? 20 : 12} Tf 72 ${720 - n * 26} Td (${l.replace(/[\\()]/g, "\\$&")}) Tj ET`).join("\n");
+    objects[4 + i * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`;
+    objects[5 + i * 2] = `<< /Length ${text.length} >>\nstream\n${text}\nendstream`;
+  });
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  for (let n = 1; n < objects.length; n++) {
+    offsets[n] = out.length;
+    out += `${n} 0 obj\n${objects[n]}\nendobj\n`;
+  }
+  const xref = out.length;
+  out += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
+  for (let n = 1; n < objects.length; n++) out += `${String(offsets[n]).padStart(10, "0")} 00000 n \n`;
+  out += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
 
 (async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "miyagi-harness-"));
@@ -256,6 +283,54 @@ import { FACTS, GENERAL_FACTS } from "../../src/facts.js";
     first: first.key,
     lessonId: lesson.id,
   };
+  // The Books tab, and the two editor tabs that go with it.
+  const days: Record<string, number> = {};
+  for (const ago of [0, 1, 3]) days[dayKey(new Date(now - ago * 864e5))] = 15 * 60;
+  const row = (o: Record<string, unknown>) => ({ group: "prog", author: "", percent: 0, detail: "", started: false, finished: false, next: null, busy: "", problem: "", ...o });
+  const proGit = row({ id: "pro-git", kind: "book", title: "Pro Git", author: "Scott Chacon and Ben Straub", percent: 24, detail: "Chapter 3 of 13 · 24% read", started: true, next: { title: "Branches in a Nutshell", minutes: 8 } });
+  const books = {
+    current: proGit,
+    shelf: [
+      proGit,
+      row({ id: "the-rust-programming-language", kind: "book", title: "The Rust Programming Language", author: "Steve Klabnik and Carol Nichols", detail: "Steve Klabnik and Carol Nichols", next: { title: "The Rust Programming Language", minutes: 1 } }),
+      row({ id: "pdf-1", kind: "pdf", title: "distributed-systems-notes.pdf", group: "mine", percent: 14, detail: "Your PDF · page 42 of 310", started: true, next: { title: "Page 42", minutes: null } }),
+      row({ id: "shape-up", kind: "pdf", title: "Shape Up", author: "Ryan Singer", group: "startup", detail: "Ryan Singer", busy: "Downloading 4.2 of 9.8 MB" }),
+    ],
+    week: weekView(days, new Date(now)),
+    highlights: 3,
+    questions: 2,
+    said: 2,
+    catalog: CATALOG.length,
+    titles: CATALOG.map((b) => b.title.toLowerCase()),
+    note: "",
+    pdfBusy: false,
+    pdfError: "",
+  };
+  Object.assign(state, { books });
+
+  const fixture = await fs.readFile(path.join(__dirname, "../../test/harness/fixture-book.md"), "utf8");
+  const parts = fixture.split(/^===== (.+) \| (\d)$/m).slice(1);
+  const sections: Array<{ title: string; depth: number; html: string; minutes: number }> = [];
+  const files = ["01-intro.md", "02-nutshell.md", "03-merging.md"];
+  for (let i = 0; i < parts.length; i += 3) {
+    const base = "https://raw.githubusercontent.com/example/book/main/src/";
+    const r = renderMarkdown(parts[i + 2], base + files[i / 3], (url) => (url.startsWith(base) ? files.indexOf(url.slice(base.length)) : null));
+    sections.push({ title: parts[i], depth: Number(parts[i + 1]), html: r.html, minutes: minutesFor(r.words) });
+  }
+  const reader = {
+    categories: CATEGORIES,
+    catalog: CATALOG.map((b) => ({ id: b.id, title: b.title, author: b.author, category: b.category, here: Boolean(b.source || b.pdf), format: b.source ? "text" : "pdf", licence: b.licence })),
+    sections,
+    companion: {
+      predict: { question: "You make a new branch in a project with 4,000 files. How much does Git copy?", choices: ["Every file", "Only the files you change next", "Nothing"], answer: 2, reveal: "Git copies no files: it writes one file of 41 characters holding the commit's ID." },
+      point: "A branch is a name for one commit, so making one costs nothing.",
+      sayBack: "A teammate says making a branch for a one-line fix is wasteful. What do you tell them?",
+    },
+  };
+  const dir = path.dirname(process.argv[2]);
+  await fs.writeFile(path.join(dir, "reader-mock.js"), "window.RMOCK = " + JSON.stringify(reader) + ";");
+  await fs.writeFile(path.join(dir, "sample.pdf"), makePdf([["A sample PDF", "Page one of three. Select this sentence to save it."], ["Replication", "Page two. A second copy of the data is kept on another machine."], ["The last page", "Page three of three."]]));
+
   await fs.writeFile(process.argv[2], "window.MOCK = " + JSON.stringify(out) + ";");
   await fs.rm(root, { recursive: true, force: true });
 })();

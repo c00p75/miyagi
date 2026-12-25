@@ -13,7 +13,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseHookPayload } from "../src/observe.js";
+import { ObservationTail, observationsPath, parseHookPayload, pruneObservations } from "../src/observe.js";
 import { summariseObservations } from "../src/teach.js";
 import { AGENT_RULES, applyHooks, hookInstalled, mergeClaude, mergeCursor } from "../src/setup.js";
 
@@ -220,5 +220,40 @@ test("setup writes the file, reports honestly, and refuses to overwrite broken J
 test("the agent rules name the tools they ask for", () => {
   for (const tool of ["explain_change", "debrief", "review_due_items", "quick_config"]) {
     assert.ok(AGENT_RULES.includes(tool), `rules do not mention ${tool}`);
+  }
+});
+
+test("following the log returns each new line once, across partial lines and trims", async () => {
+  const before = process.env.MIYAGI_HOME;
+  process.env.MIYAGI_HOME = await tmp("tail");
+  try {
+    const t0 = Date.parse("2026-01-01T00:00:00Z");
+    const line = (n: number, extra = "") => JSON.stringify({ at: new Date(t0 + n * 1000).toISOString(), source: "claude-code", kind: "command", command: `run ${n}${extra}` }) + "\n";
+    const commands = (found: Awaited<ReturnType<ObservationTail["next"]>>) => found.map((o) => (o.kind === "command" ? o.command : o.kind));
+    const file = observationsPath();
+    const tail = new ObservationTail(new Date(t0 + 4000 * 1000).toISOString());
+    assert.deepEqual(await tail.next(), [], "no log yet");
+
+    // An old log, larger than one read.
+    await fs.writeFile(file, Array.from({ length: 4000 }, (_, n) => line(n, "x".repeat(200))).join(""));
+    assert.deepEqual(await tail.next(), [], "what was there before is not new");
+
+    await fs.appendFile(file, line(4001) + "not json\n" + line(4002, " é"));
+    assert.deepEqual(commands(await tail.next()), ["run 4001", "run 4002 é"]);
+    assert.deepEqual(await tail.next(), [], "nothing twice");
+
+    const cut = line(4003);
+    await fs.appendFile(file, cut.slice(0, 20));
+    assert.deepEqual(await tail.next(), [], "a half-written line waits");
+    await fs.appendFile(file, cut.slice(20));
+    const both = await Promise.all([tail.next(), tail.next()]);
+    assert.deepEqual(commands(both.flat()), ["run 4003"], "two calls at once do not repeat it");
+
+    assert.ok((await pruneObservations()) > 0);
+    await fs.appendFile(file, line(4004));
+    assert.deepEqual(commands(await tail.next()), ["run 4004"], "after a trim, only what is new");
+  } finally {
+    if (before === undefined) delete process.env.MIYAGI_HOME;
+    else process.env.MIYAGI_HOME = before;
   }
 });

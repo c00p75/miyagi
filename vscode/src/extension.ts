@@ -157,6 +157,8 @@ export interface MiyagiApi {
   viewId(): string;
   /** Every repository has been read once; the next change will be compared against that. */
   ready(): boolean;
+  /** The shelf and reader, for the host test. */
+  books(): import("./library.js").Library;
 }
 
 const list = (items: readonly string[]) =>
@@ -584,6 +586,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<Miyagi
 
   register("miyagi.clearFeed", () => panel.clear());
 
+  /* ---- books ---------------------------------------- */
+
+  register("miyagi.books", async () => {
+    await open();
+    panel.showTab("books");
+  });
+  register("miyagi.browseBooks", () => panel.library.openBrowse());
+  register("miyagi.addPdf", () => panel.library.addPdfFile());
+
   /* ---- growing: tools, incidents, the story -------- */
 
   register("miyagi.learnAbout", async () => {
@@ -925,6 +936,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Miyagi
     lessons: () => panel.summary(),
     viewId: () => viewId,
     ready: () => Boolean(watcher?.isReady()),
+    books: () => panel.library,
   };
 }
 

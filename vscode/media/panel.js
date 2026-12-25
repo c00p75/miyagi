@@ -261,7 +261,7 @@
       <button role="tab" class="tab${ui.tab === id ? " on" : ""}" aria-selected="${ui.tab === id}" data-action="tab" data-tab="${id}">
         ${label}${count ? `<span class="count">${count}</span>` : ""}
       </button>`;
-    return `<nav class="tabs" role="tablist">${tab("now", "Now")}${tab("review", "Review", dueCount())}${tab("dojo", "Dojo")}${tab("grow", "Grow")}</nav>`;
+    return `<nav class="tabs" role="tablist">${tab("now", "Now")}${tab("review", "Review", dueCount())}${tab("dojo", "Dojo")}${tab("grow", "Grow")}${tab("books", "Books")}</nav>`;
   }
 
   /* ---- questions ------------------------------------------------- */
@@ -1681,13 +1681,23 @@
     ["Study hard what interests you the most in the most undisciplined, irreverent and original manner possible.", "Richard Feynman"],
   ];
 
-  /** The same quote all day, a different one tomorrow. */
+  // How often the quote changes (miyagi.coach.quoteEvery). "open" picks a new one
+  // each time the panel loads; the rest hold a quote for that long.
+  const QUOTE_PERIOD_MIN = { "15min": 15, hour: 60, "4hours": 240, day: 1440 };
+  const quoteSeed = Math.floor(Math.random() * 1e6);
+  let quoteSkip = 0; // the "Another" button steps forward from the current slot
+
   // Stepping 23 at a time (the list length is not a multiple of 23) visits every
-  // quote before repeating, and keeps neighbouring days on different shelves.
-  function quoteOfTheDay() {
-    const now = new Date();
-    const day = Math.floor((now.getTime() - now.getTimezoneOffset() * 60000) / 86400000);
-    return QUOTES[(day * 23) % QUOTES.length];
+  // quote before repeating, and keeps neighbouring slots on different shelves.
+  function currentQuote() {
+    const every = state.quoteEvery || "hour";
+    let slot = quoteSeed;
+    if (every !== "open") {
+      const now = new Date();
+      const local = now.getTime() - now.getTimezoneOffset() * 60000;
+      slot = Math.floor(local / ((QUOTE_PERIOD_MIN[every] || 60) * 60000));
+    }
+    return QUOTES[((slot + quoteSkip) * 23) % QUOTES.length];
   }
 
   /**
@@ -1702,8 +1712,17 @@
     const hello = hour < 5 ? "Working late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
     // A sun by day, a moon once it is dark.
     const icon = hour < 5 || hour >= 18 ? "🌙" : hour < 12 ? "☀️" : "🌤️";
-    const [quote, author, source] = quoteOfTheDay();
+    const [quote, author, source] = currentQuote();
+    const books = state.books;
+    // A quote from a book in the catalogue leads to that book.
+    const quoted = source && books && books.titles.includes(source.toLowerCase()) ? source : "";
     const extras = [
+      quoted ? `<li>📖 <button class="link" data-action="booksBrowse" data-query="${esc(quoted)}">Read this book</button> <span class="muted">· free</span></li>` : "",
+      books && books.current && !books.current.finished
+        ? `<li>📖 <button class="link" data-action="booksOpen" data-id="${esc(books.current.id)}">Continue ${esc(books.current.title)}</button>${
+            books.current.next && books.current.next.minutes ? ` <span class="muted">· about ${books.current.next.minutes} min</span>` : ""
+          }</li>`
+        : "",
       t.canRead && !t.readToday ? `<li><button class="link" data-action="readStart">Read one function you did not write</button> <span class="muted">· 3 min</span></li>` : "",
     ].filter(Boolean);
     return `<section class="today greeting" aria-label="Today">
@@ -1713,7 +1732,7 @@
       </div>
       <figure class="quote">
         <blockquote>${esc(quote)}</blockquote>
-        <figcaption>${esc(author)}${source ? `, <cite>${esc(source)}</cite>` : ""}</figcaption>
+        <figcaption>${esc(author)}${source ? `, <cite>${esc(source)}</cite>` : ""} <button class="link quote-next" data-action="nextQuote" title="Show another quote">Another</button></figcaption>
       </figure>
       ${extras.length ? `<ul class="greet-links">${extras.join("")}</ul>` : ""}
     </section>`;
@@ -2403,6 +2422,137 @@
     return `${plural(n, "question")}, about ${plural(minutes, "minute")}`;
   }
 
+  /* ---- the Books tab ----------------------------------------------- */
+
+  /** What belongs to this view alone: the shelf filter, the PDF form, and a removal waiting to be confirmed. */
+  const booksUi = { chip: "all", pdfForm: false, pdfSent: false, confirm: "" };
+
+  function bookCover(/** @type {any} */ b, small = true) {
+    const mine = b.kind === "pdf" && b.group === "mine";
+    const mark = mine ? "PDF" : b.title.replace(/^(The|An|A) /, "").split(/\s+/).slice(0, 2).map((/** @type {string} */ w) => (w[0] || "").toUpperCase()).join("");
+    let hash = 0;
+    for (const ch of b.id) hash = (hash * 31 + ch.charCodeAt(0)) % 997;
+    return `<div class="bk-cover${small ? " sm" : ""} bk-c${mine ? 4 : hash % 6}" aria-hidden="true">${esc(mark)}</div>`;
+  }
+
+  function pdfFormHtml(/** @type {any} */ b) {
+    return `<form class="card bk-form" data-submit="booksPdfLink" aria-label="Add a PDF">
+      <h4>Add a PDF</h4>
+      <p><button type="button" data-action="booksPdfFile"${b.pdfBusy ? " disabled" : ""}>Choose a PDF file…</button></p>
+      <p class="bk-or">or</p>
+      <label for="bkPdfUrl">A link to a PDF</label>
+      <input id="bkPdfUrl" type="text" inputmode="url" data-draft="books|pdfUrl" value="${esc(drafts["books|pdfUrl"] || "")}" placeholder="https://example.com/book.pdf" autocomplete="off"${b.pdfBusy ? " disabled" : ""}>
+      ${b.pdfError ? `<p class="bk-problem" role="alert">${esc(b.pdfError)}</p>` : ""}
+      ${b.pdfBusy ? `<p class="hk-shine" role="status">Getting the PDF…</p>` : ""}
+      <div class="bk-acts"><button class="primary" type="submit"${b.pdfBusy ? " disabled" : ""}>Add from link</button><button type="button" data-action="booksPdfForm">Cancel</button></div>
+      <p class="meta">The book stays on this computer. Progress is counted in pages.</p>
+    </form>`;
+  }
+
+  function shelfRow(/** @type {any} */ b) {
+    const main =
+      b.kind === "link"
+        ? `<button data-action="booksOpen" data-id="${esc(b.id)}" aria-label="Open ${esc(b.title)} in your browser">Open ↗</button>`
+        : `<button data-action="booksOpen" data-id="${esc(b.id)}" aria-label="${b.retry ? "Try again:" : b.finished ? "Open" : b.started ? "Continue" : "Start"} ${esc(b.title)}"${b.kind === "pdf" && (b.busy || (b.problem && !b.retry)) ? " disabled" : ""}>${b.retry ? "Try again" : b.finished ? "Open" : b.started ? "Continue" : "Start"}</button>`;
+    return `<li>
+      ${bookCover(b)}
+      <div class="bk-t">
+        <b>${esc(b.title)}</b>
+        <small>${b.busy ? `<span class="hk-shine" role="status">${esc(b.busy)}</span>` : esc(b.detail)}</small>
+        ${b.percent > 0 && b.percent < 100 ? `<progress max="100" value="${b.percent}" aria-label="${b.percent}% read"></progress>` : ""}
+        ${b.problem ? `<small class="bk-problem">${esc(b.problem)}</small>` : ""}
+        <small class="bk-links">${bookLinks(b)}</small>
+      </div>
+      ${main}
+    </li>`;
+  }
+
+  /** What else can be done with a book: remove it (asked twice), and for one read elsewhere, mark it finished. */
+  function bookLinks(/** @type {any} */ b) {
+    return booksUi.confirm === b.id
+      ? `Remove it and delete its download? <button class="link" data-action="booksRemove" data-id="${esc(b.id)}">Remove</button> · <button class="link" data-action="booksRemoveNo">Keep</button>`
+      : `${
+          b.kind === "link"
+            ? `<button class="link" data-action="booksFinished" data-id="${esc(b.id)}" data-value="${b.finished ? "" : "1"}">${b.finished ? "Mark as not finished" : "Mark as finished"}</button> · `
+            : ""
+        }<button class="link" data-action="booksRemoveAsk" data-id="${esc(b.id)}" aria-label="Remove ${esc(b.title)} from your shelf">Remove</button>`;
+  }
+
+  function booksTab() {
+    const b = state.books;
+    if (!b) return `<div class="empty"><p class="muted">Loading…</p></div>`;
+    const note = b.note ? `<div class="banner" role="status">${esc(b.note)} <button class="link" data-action="booksNoteOk">OK</button></div>` : "";
+    const form = booksUi.pdfForm ? pdfFormHtml(b) : "";
+    const actions = `<div class="bk-acts">
+        <button class="primary" data-action="booksBrowse">Browse ${b.shelf.length ? "all " : ""}${b.catalog} books</button>
+        ${booksUi.pdfForm ? "" : `<button data-action="booksPdfForm">Add a PDF</button>`}
+      </div>`;
+    if (!b.shelf.length) {
+      return `${note}${form}<div class="empty bk-empty">
+        <p><strong>Your shelf is empty.</strong></p>
+        <p class="muted">Read a whole book here, next to your code. Pick one from ${b.catalog} free books for programmers and founders, or add a PDF of your own. Nothing is downloaded until you add it.</p>
+        ${actions}
+      </div>`;
+    }
+    const c = b.current;
+    const now = c
+      ? `<div class="bk-h"><span>Reading now</span></div>
+        <div class="card">
+          <div class="bk-now">
+            ${bookCover(c, false)}
+            <div class="bk-t">
+              <h4>${esc(c.title)}</h4>
+              ${c.author ? `<div class="meta">${esc(c.author)}</div>` : ""}
+              <progress max="100" value="${c.percent}" aria-label="${c.percent}% read"></progress>
+              <div class="meta">${c.busy ? `<span class="hk-shine" role="status">${esc(c.busy)}</span>` : esc(c.detail)}</div>
+              ${c.problem ? `<div class="meta bk-problem">${esc(c.problem)}</div>` : ""}
+              <div class="meta bk-links">${bookLinks(c)}</div>
+            </div>
+          </div>
+          <div class="bk-next">
+            <span class="bk-lbl">${c.finished ? "Finished" : c.kind === "pdf" ? "Where you are" : "Next section"}</span>
+            <div class="bk-row">
+              <span>${c.next ? `<b>${esc(c.next.title)}</b>${c.next.minutes ? `<br><span class="muted">About ${plural(c.next.minutes, "minute")}</span>` : ""}` : `<span class="muted">Getting the contents…</span>`}</span>
+              <button class="primary" data-action="booksOpen" data-id="${esc(c.id)}">${c.retry ? "Try again" : c.finished ? "Open" : "Continue"}</button>
+            </div>
+          </div>
+        </div>`
+      : "";
+    const w = b.week;
+    const week = `<div class="bk-h"><span>This week</span><span class="bk-plain">${plural(w.daysRead, "day")} · ${w.minutes} min</span></div>
+      <div class="card bk-week">
+        <div class="bk-days" role="img" aria-label="Read on ${plural(w.daysRead, "day")} this week">${w.days
+          .map((/** @type {any} */ d) => `<span class="${d.read ? "did" : ""}${d.today ? " bk-today" : ""}">${d.letter}</span>`)
+          .join("")}</div>
+        <span class="meta">${w.daysRead ? "A section a day is enough." : "Nothing read yet this week."}</span>
+      </div>`;
+    const kept =
+      b.highlights || b.said
+        ? `<div class="bk-h"><span>From your reading</span></div>
+        <div class="card">
+          ${b.highlights ? `<p>${plural(b.highlights, "passage")} saved${b.questions ? `, ${b.questions} of them now ${b.questions === 1 ? "a question" : "questions"} in <button class="link" data-action="tab" data-tab="review">Review</button>` : ""}.</p>` : ""}
+          ${b.said ? `<p class="meta">${plural(b.said, "section")} explained in your own words.</p>` : ""}
+        </div>`
+        : "";
+    // The book being read has its own card above, so the shelf lists the others.
+    const rest = b.shelf.filter((/** @type {any} */ r) => !c || r.id !== c.id);
+    const groups = [["all", "All"], ["prog", "Programming"], ["startup", "Startups"], ["mine", "Yours"]].filter(
+      ([id]) => id === "all" || rest.some((/** @type {any} */ r) => r.group === id),
+    );
+    const chip = groups.some(([id]) => id === booksUi.chip) ? booksUi.chip : "all";
+    const rows = rest.filter((/** @type {any} */ r) => chip === "all" || r.group === chip);
+    const shelf = !rest.length ? "" : `<div class="bk-h"><span>${c ? "Also on your shelf" : "On your shelf"}</span><span class="bk-plain">${plural(rest.length, "book")}</span></div>
+      ${
+        groups.length > 2
+          ? `<div class="bk-chips" role="group" aria-label="Filter your shelf">${groups
+              .map(([id, label]) => `<button aria-pressed="${id === chip}" data-action="booksChip" data-chip="${id}">${label}</button>`)
+              .join("")}</div>`
+          : ""
+      }
+      <ul class="card bk-shelf">${rows.map(shelfRow).join("")}</ul>`;
+    return `${note}${form}${now}${week}${kept}${shelf}${actions}`;
+  }
+
   function reviewTab() {
     const s = state.status;
     const due = dueCount();
@@ -2731,7 +2881,7 @@
     const focused = active && active.dataset ? active.dataset.draft : undefined;
     const caret = focused && active ? [active.selectionStart, active.selectionEnd] : null;
 
-    const body = ui.tab === "review" ? reviewTab() : ui.tab === "dojo" ? dojoTab() : ui.tab === "grow" ? growTab() : nowTab();
+    const body = ui.tab === "review" ? reviewTab() : ui.tab === "dojo" ? dojoTab() : ui.tab === "grow" ? growTab() : ui.tab === "books" ? booksTab() : nowTab();
     app.innerHTML = `${header()}${tabs()}<main role="tabpanel">${body}</main>`;
 
     if (focused) {
@@ -3051,6 +3201,9 @@
         ui.decisionForm = !ui.decisionForm;
         remember();
         return render();
+      case "nextQuote":
+        quoteSkip += 1;
+        return render();
       case "todayDone":
       case "readStart":
       case "interviewStart":
@@ -3111,6 +3264,37 @@
       case "growNoteOk":
         growNote = "";
         return render();
+      case "booksBrowse":
+        return send({ type: "books", do: "browse", query: d.query || "" });
+      case "booksOpen":
+        return send({ type: "books", do: "open", id: d.id });
+      case "booksFinished":
+        return send({ type: "books", do: "finished", id: d.id, value: Boolean(d.value) });
+      case "booksRemoveAsk":
+        booksUi.confirm = d.id || "";
+        return render();
+      case "booksRemoveNo":
+        booksUi.confirm = "";
+        return render();
+      case "booksRemove":
+        booksUi.confirm = "";
+        return send({ type: "books", do: "remove", id: d.id });
+      case "booksChip":
+        booksUi.chip = d.chip || "all";
+        return render();
+      case "booksPdfForm": {
+        booksUi.pdfForm = !booksUi.pdfForm;
+        booksUi.pdfSent = false;
+        render();
+        const field = /** @type {HTMLElement | null} */ (document.getElementById("bkPdfUrl"));
+        if (booksUi.pdfForm && field) field.focus();
+        return window.scrollTo(0, 0);
+      }
+      case "booksPdfFile":
+        booksUi.pdfSent = true;
+        return send({ type: "books", do: "pdfFile" });
+      case "booksNoteOk":
+        return send({ type: "books", do: "noteOk" });
       case "command":
         return send({ type: "command", id: d.id });
       case "link":
@@ -3161,6 +3345,10 @@
       return text;
     };
     switch (kind) {
+      case "booksPdfLink":
+        // The text stays in the box: a wrong link is corrected, not typed again.
+        booksUi.pdfSent = true;
+        return send({ type: "books", do: "pdfLink", url: (drafts["books|pdfUrl"] || "").trim() });
       case "learnAbout": {
         const text = take("learn|about");
         return text ? send({ type: "learnAbout", text }) : undefined;
@@ -3249,6 +3437,12 @@
     const m = event.data;
     switch (m.type) {
       case "state":
+        // A PDF that was asked for and has arrived: the form has done its work.
+        if (booksUi.pdfSent && m.books && !m.books.pdfBusy && !m.books.pdfError && state && state.books && m.books.shelf.length > state.books.shelf.length) {
+          booksUi.pdfForm = false;
+          booksUi.pdfSent = false;
+          delete drafts["books|pdfUrl"];
+        }
         state = m;
         // The Grow tab reads computed data; refresh it when the state moves, at most every few seconds.
         if (ui.tab === "grow" && Date.now() - growAsked > 3000) {

@@ -2,7 +2,7 @@
 <!--
   The panel in a browser. Build with `npm run harness`, then open
   http://localhost:8765/index.html#<scene> where scene is one of:
-  feed, recall, dojo, empty. The stub below answers the panel's messages
+  feed, recall, dojo, empty, books, booksempty. The stub below answers the panel's messages
   from mock.js the way the extension host would.
 -->
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -39,13 +39,45 @@ if (scene === "noai") {
 }
 if (scene === "debugdone") S.coach.items.push(M.debugDone);
 if (scene === "ownwords") { S.status.dueQuestions = 3; }
+if (scene === "booksempty") Object.assign(S.books, { current: null, shelf: [], highlights: 0, questions: 0, said: 0, week: Object.assign({}, S.books.week, { daysRead: 0, minutes: 0, days: S.books.week.days.map((d) => Object.assign({}, d, { read: false })) }) });
+if (scene === "booksone") Object.assign(S.books, { shelf: [S.books.current], highlights: 0, said: 0, week: Object.assign({}, S.books.week, { daysRead: 0, minutes: 0 }) });
+/** Everything the panel sent, so a test can read it back. */
+window.__sent = [];
+// The Books tab's stand-in host: the same answers the extension gives, without files or a network.
+function booksHost(m) {
+  const B = S.books;
+  const pdfRow = (title, detail) => ({ id: "pdf-" + Date.now(), kind: "pdf", title, author: "", group: "mine", percent: 0, detail, started: false, finished: false, next: null, busy: "", problem: "" });
+  if (m.do === "remove") {
+    const gone = B.shelf.find((b) => b.id === m.id);
+    B.shelf = B.shelf.filter((b) => b.id !== m.id);
+    if (B.current && B.current.id === m.id) B.current = null;
+    B.note = gone ? `Removed “${gone.title}” and deleted its download.` : "";
+  }
+  if (m.do === "finished") { const b = B.shelf.find((x) => x.id === m.id); if (b) { b.finished = m.value; b.percent = m.value ? 100 : 0; b.detail = m.value ? "Finished" : "Opens in your browser"; } }
+  if (m.do === "open") B.note = "";
+  if (m.do === "noteOk") B.note = "";
+  if (m.do === "pdfFile") { B.shelf.unshift(pdfRow("chosen-file.pdf", "Your PDF · not started")); B.note = "Added “chosen-file.pdf” to your shelf."; }
+  if (m.do === "pdfLink") {
+    let url = null; try { url = new URL(m.url); } catch {}
+    if (!m.url) B.pdfError = "Paste a link to a PDF.";
+    else if (!url || !/^https?:$/.test(url.protocol)) B.pdfError = "That is not a link. It should start with https://";
+    else if (/notpdf/.test(m.url)) B.pdfError = "That link is not a PDF. It may open a web page about the book instead of the file itself.";
+    else {
+      B.pdfError = ""; B.pdfBusy = true;
+      setTimeout(() => { B.pdfBusy = false; const name = decodeURIComponent(url.pathname.split("/").pop() || url.hostname); B.shelf.unshift(pdfRow(name, "Your PDF · from " + url.hostname)); B.note = `Added “${name}” to your shelf.`; reply(S); }, 900);
+    }
+  }
+  reply(S);
+}
 const pages = { docker: "tool:docker", tool: "tool:sentry", debug: "debug:1", debugdone: "debug:2", gate: "gate:1", gatefind: "gate:2", read: "read:1", readdone: "read:2", upgrade: "upgrade:1" };
 if (scene === "interview") { M.grow.interview = M.grow.interviewActive; }
-const start = { tab: scene === "dojo" ? "dojo" : scene === "grow" || scene === "interview" ? "grow" : scene === "ownwords" ? "review" : "now", open: {}, more: {}, practice: scene === "recall" ? { [key]: true } : {}, lesson: {}, idea: null, cardKey: pages[scene] || (new URLSearchParams(location.search).get("card") === "first" ? key : null), expanded: new URLSearchParams(location.search).get("open"), skill: scene === "grow" ? "testing" : null };
+const start = { tab: scene.startsWith("books") ? "books" : scene === "dojo" ? "dojo" : scene === "grow" || scene === "interview" ? "grow" : scene === "ownwords" ? "review" : "now", open: {}, more: {}, practice: scene === "recall" ? { [key]: true } : {}, lesson: {}, idea: null, cardKey: pages[scene] || (new URLSearchParams(location.search).get("card") === "first" ? key : null), expanded: new URLSearchParams(location.search).get("open"), skill: scene === "grow" ? "testing" : null };
 const reply = (m) => setTimeout(() => window.postMessage(m, "*"), 20);
 window.acquireVsCodeApi = () => ({
   getState: () => start, setState: () => {},
   postMessage: (m) => {
+    window.__sent.push(m);
+    if (m.type === "books") return booksHost(m);
     if (m.type === "ready") { reply(M.facts); reply(S); }
     if (m.type === "dojo") reply({ type: "dojo", rows: M.dojo, belts: M.belts, insight: M.insight });
     if (m.type === "quiz") reply({ type: "quiz", key: m.key, quiz: M.quiz });

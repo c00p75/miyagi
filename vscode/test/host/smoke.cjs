@@ -93,6 +93,59 @@ async function check() {
   await vscode.commands.executeCommand("miyagi.teamReport");
   await vscode.commands.executeCommand("miyagi.unaidedCheck");
   await vscode.commands.executeCommand("miyagi.recap");
+  // Books: the tab, the catalogue, and a PDF added from a file and opened in the reader.
+  await vscode.commands.executeCommand("miyagi.books");
+  await vscode.commands.executeCommand("miyagi.browseBooks");
+  const library = api.books();
+  const pdf = path.join(folder, "..", "smoke-book.pdf");
+  const body = "BT /F1 18 Tf 72 720 Td (Smoke test) Tj ET";
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${body.length} >>\nstream\n${body}\nendstream`,
+  ];
+  let doc = "%PDF-1.4\n";
+  const at = [];
+  objs.forEach((o, i) => { at.push(doc.length); doc += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = doc.length;
+  doc += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  await fs.writeFile(pdf, doc, "latin1");
+  await library.addPdfPath(pdf);
+  const added = library.shelfIds().find((id) => id.startsWith("pdf-"));
+  assert.ok(added, "the PDF is on the shelf");
+  await fs.writeFile(pdf + ".txt", "not a pdf");
+  const before = library.shelfIds().length;
+  await library.addPdfPath(pdf + ".txt");
+  assert.equal(library.shelfIds().length, before, "a file that is not a PDF is refused");
+  await library.open(added);
+  assert.equal(library.readerOpen(), added, "the reader opened the PDF");
+  // The tab has to be allowed to read the stored file, which only a real editor can show.
+  const row = () => library.view().shelf.find((r) => r.id === added);
+  await until("the PDF to be drawn", () => row().started || row().problem);
+  assert.equal(row().problem, "", "the PDF opened without a problem");
+  assert.match(row().detail, /page 1 of 1/);
+  assert.equal(library.view().note, "", "opening the book clears the notice that it was added");
+  assert.equal(library.view().current?.id, added, "an opened PDF is the book being read");
+  await library.remove(added);
+  assert.ok(!library.shelfIds().includes(added), "removing takes it off the shelf");
+
+  // A catalogue book that comes as a PDF: downloaded from its own site when added, then read here.
+  const guide = "the-scrum-guide";
+  await library.add(guide);
+  const guideRow = () => library.view().shelf.find((r) => r.id === guide);
+  assert.equal(guideRow().problem, "", "the catalogue PDF downloaded");
+  assert.equal(guideRow().kind, "pdf");
+  assert.notEqual(guideRow().group, "mine", "a catalogue PDF keeps its category, not Yours");
+  await library.open(guide);
+  assert.equal(library.readerOpen(), guide, "the reader opened the catalogue PDF");
+  await until("the catalogue PDF to be drawn", () => guideRow().started || guideRow().problem);
+  assert.equal(guideRow().problem, "", "the catalogue PDF opened without a problem");
+  assert.match(guideRow().detail, /^PDF · page 1 of \d+$/);
+  await library.remove(guide);
+  assert.ok(!library.shelfIds().includes(guide), "removing the catalogue PDF takes it off the shelf");
+
   await new Promise((r) => setTimeout(r, 1500));
   return `MIYAGI SMOKE OK ${vscode.env.appName} ${vscode.version} view=${api.viewId()} lessons=${JSON.stringify(lessons)}`;
 }

@@ -2,3 +2,5 @@ node_modules/
 dist/
 dist-test/
 *.vsix
+# Copied from node_modules/pdfjs-dist by the build.
+media/pdf/

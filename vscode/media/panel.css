@@ -2348,3 +2348,59 @@ button.term-open { font-weight: 600; }
 }
 
 .preview .hk-ready { color: var(--ok); font-weight: 600; }
+
+.today .quote .quote-next { margin-left: 6px; font-size: 0.9em; opacity: 0.75; }
+.today .quote .quote-next:hover { opacity: 1; }
+
+/* ---- the Books tab ------------------------------------------------ */
+
+/* Five tabs have to fit a side bar at its narrowest. */
+.tabs { gap: 0; overflow-x: auto; }
+.tab { padding: 6px 8px; white-space: nowrap; }
+
+.bk-h { display: flex; justify-content: space-between; align-items: baseline; margin: 16px 0 6px; font-size: 0.82em; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.bk-h .bk-plain { font-weight: 400; letter-spacing: 0; text-transform: none; }
+.bk-cover { flex-shrink: 0; display: grid; place-items: center; width: 44px; height: 60px; border-radius: 3px 5px 5px 3px; border-left: 3px solid rgba(0, 0, 0, 0.35); font-weight: 700; font-size: 0.95em; color: #fff; letter-spacing: 0.02em; }
+.bk-cover.sm { width: 30px; height: 40px; font-size: 0.72em; border-left-width: 2px; }
+.bk-c0 { background: #6d28d9; } .bk-c1 { background: #0f766e; } .bk-c2 { background: #b45309; }
+.bk-c3 { background: #c2410c; } .bk-c4 { background: #475569; } .bk-c5 { background: #be185d; }
+.bk-now { display: flex; gap: 12px; }
+.bk-now h4 { font-size: 1.08em; }
+.bk-now progress { margin: 8px 0 4px; }
+.bk-t { flex: 1; min-width: 0; }
+.bk-next { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--border); }
+.bk-lbl { font-size: 0.75em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.bk-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.bk-row button { flex-shrink: 0; }
+.bk-week { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+/* Beside the days when a readable line fits there, under them when it does not. */
+.bk-week .meta { flex: 1 1 13em; }
+.bk-days { display: flex; gap: 5px; }
+.bk-days span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); font-size: 0.72em; color: var(--muted); }
+.bk-days .did { border-color: transparent; background: color-mix(in srgb, var(--ok) 30%, transparent); color: var(--vscode-foreground); }
+.bk-days .bk-today { outline: 1px solid var(--accent); outline-offset: 1px; }
+.bk-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.bk-chips button { padding: 1px 9px; border-radius: 10px; font-size: 0.9em; }
+.bk-chips button[aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+.bk-shelf { margin: 0 0 8px; padding: 2px 12px; list-style: none; }
+.bk-shelf li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--border); }
+.bk-shelf li:first-child { border-top: 0; }
+.bk-shelf li > button { flex-shrink: 0; }
+.bk-shelf b { display: block; font-weight: 600; }
+.bk-shelf small { display: block; color: var(--muted); font-size: 0.9em; }
+.bk-shelf progress { margin: 4px 0 2px; height: 3px; }
+.bk-links { margin-top: 2px; }
+.bk-problem { color: var(--miss) !important; }
+.bk-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.bk-empty .bk-acts { justify-content: center; }
+.bk-form h4 { margin-bottom: 8px; }
+.bk-form label { display: block; margin: 8px 0 3px; font-weight: 600; }
+.bk-form input[type="text"] { display: block; width: 100%; padding: 5px 9px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--border)); border-radius: 4px; }
+.bk-form input[type="text"]:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.bk-form .bk-or { margin: 8px 0 0; color: var(--muted); font-size: 0.9em; }
+.bk-form .bk-problem { margin: 8px 0 0; }
+
+.bk-shelf button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

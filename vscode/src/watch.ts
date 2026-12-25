@@ -24,7 +24,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { gitChanges } from "../../src/changes.js";
 import type { FileChange } from "../../src/concepts.js";
-import { observationsPath, readObservations, type Observation } from "../../src/observe.js";
+import { ObservationTail, type Observation } from "../../src/observe.js";
 import { DiffTracker } from "./tracker.js";
 import { ignoreMatcher } from "./schedule.js";
 
@@ -141,8 +141,7 @@ export class Watcher implements vscode.Disposable {
   private timer: NodeJS.Timeout | undefined;
   private poll: NodeJS.Timeout | undefined;
   private headPoll: NodeJS.Timeout | undefined;
-  private observedUntil = new Date().toISOString();
-  private observationMtime = 0;
+  private readonly observations = new ObservationTail(new Date().toISOString());
   private settings: WatchSettings = { enabled: true, muted: false, ignore: [], excludeRepos: [], holdSeconds: 0 };
   /** Changes read but not yet taught, by root. */
   private readonly held = new Map<string, { changes: Map<string, FileChange>; timer: NodeJS.Timeout }>();
@@ -467,16 +466,7 @@ export class Watcher implements vscode.Disposable {
   }
 
   private async readNewObservations(): Promise<void> {
-    try {
-      const stat = await fs.stat(observationsPath());
-      if (stat.mtimeMs === this.observationMtime) return;
-      this.observationMtime = stat.mtimeMs;
-    } catch {
-      return;
-    }
-    const all = await readObservations({ since: this.observedUntil });
-    if (!all.length) return;
-    this.observedUntil = all[all.length - 1].at;
+    const all = await this.observations.next();
     // The log is shared by every project on the machine. Only this window's count.
     const mine = all.filter((o) => o.cwd && this.inWorkspace(o.cwd));
     if (mine.length) this.events.onObservations(mine);
